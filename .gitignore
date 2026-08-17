@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/cache/
+data/pool_picks.csv
+*.parquet
+models/
+.DS_Store

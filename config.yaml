@@ -1,0 +1,51 @@
+# Pool rules — these drive the optimizer objective. Keep in sync with your actual pool.
+pool:
+  size: 40                # exact number of entries in your pool
+  lives: 2                # entry survives one loss; eliminated when losses >= 2
+  payout: split           # pot split among all entries alive after week 18
+  entries: 1
+  pot: 4000               # total pot in dollars (pool.size * buy-in); used for E[payout] only
+
+season: 2026
+weeks: 18
+
+model:
+  train_start_season: 2009
+  # walk-forward: train through season N, validate N+1. Never random splits.
+  margin_sigma_bounds: [12.0, 15.0]   # sanity bounds when fitting residual sigma (expect ~13.2-13.8)
+  elo:
+    k: 20.0
+    home_field: 48.0        # Elo points; tune via backtest
+    preseason_regression: 0.33   # regress 1/3 toward mean each offseason
+    rest_per_day: 4.0       # Elo pts per day of rest differential (capped)
+    elo_to_spread: 25.0     # spread = elo_diff / 25
+  epa:
+    decay_halflife_games: 10
+    prior_season_carryover: 0.60
+
+blend:
+  # p_blend = w * p_market + (1 - w) * p_model.  Refit on backtest log loss across >= 3
+  # seasons (expect 0.75-0.9); this value is the prior until a backtest overwrites it.
+  market_weight: 0.85
+
+odds_api:
+  # key goes in .env as ODDS_API_KEY, never here
+  region: us
+  min_books: 5
+  historical_start: "2020-06-06"   # The Odds API historical coverage begins ~June 2020
+  # decision-time snapshots are pulled as of Wednesday 12:00 ET of each NFL week
+  snapshot_day: wednesday
+  snapshot_hour_et: 12
+
+survivor:
+  beam_width: 500
+  mc_sims: 10000
+  mc_seed: 20260901         # common random numbers: fixed seed keeps candidate comparisons stable
+  # contrarian tilt: prefer less-popular pick only when win probs within this margin
+  contrarian_max_prob_gap: 0.015
+  # scarcity: a team is "scarce-valuable" if it projects top-2 available in future weeks
+  scarcity_top_k: 2
+
+paths:
+  cache: data/cache
+  pool_picks_csv: data/pool_picks.csv

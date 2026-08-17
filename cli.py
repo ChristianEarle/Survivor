@@ -197,8 +197,20 @@ def cmd_backtest(args):
 
 
 def cmd_backfill_odds(args):
-    from data.ingest_odds import backfill_historical
+    from data.ingest_odds import HIST_CREDITS_PER_CALL, backfill_historical, plan_backfill
 
+    plan = plan_backfill(args.start, args.end)
+    print(f"snapshots to fetch : {len(plan['planned'])} "
+          f"({HIST_CREDITS_PER_CALL} credits each)")
+    print(f"already cached     : {len(plan['cached'])} (free)")
+    print(f"before coverage    : {len(plan['out_of_coverage'])} (skipped; use nflverse)")
+    print(f"estimated cost     : {plan['credits']} credits")
+    if args.dry_run:
+        if plan["planned"]:
+            first, last = plan["planned"][0], plan["planned"][-1]
+            print(f"would fetch        : {first[0]} w{first[1]} through {last[0]} w{last[1]}")
+        print("dry run — no API calls made")
+        return
     df = backfill_historical(args.start, args.end)
     print(f"backfilled {len(df)} odds rows (cached snapshots skipped automatically)")
 
@@ -228,6 +240,8 @@ def main():
     p = sub.add_parser("backfill-odds")
     p.add_argument("--start", type=int, default=2020)
     p.add_argument("--end", type=int, default=None)
+    p.add_argument("--dry-run", action="store_true",
+                   help="print planned snapshots and credit cost without calling the API")
     p.set_defaults(func=cmd_backfill_odds)
 
     args = ap.parse_args()

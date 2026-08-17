@@ -164,19 +164,49 @@ def fetch_historical_snapshot(season: int, week: int) -> pd.DataFrame:
     return df
 
 
-def backfill_historical(start_season: int = 2020, end_season: int | None = None) -> pd.DataFrame:
-    """One-time backfill of Wednesday snapshots for every week of every season.
-    Skips anything already cached, so re-running is free."""
+# historical endpoint costs 10x (markets x regions); we request h2h+spreads in 1 region
+HIST_CREDITS_PER_CALL = 10 * 2 * 1
+
+
+def plan_backfill(start_season: int = 2020, end_season: int | None = None) -> dict:
+    """What backfill_historical would do, without touching the API: which
+    (season, week) snapshots need fetching, which are already cached, which fall
+    before Odds API historical coverage, and the credit cost of the fetches."""
     cfg = load_config()
     end_season = end_season or cfg["season"] - 1
-    frames = []
+    hist_start = datetime.fromisoformat(cfg["odds_api"]["historical_start"]).replace(
+        tzinfo=timezone.utc
+    )
+    planned, cached, out_of_coverage = [], [], []
     for season in range(start_season, end_season + 1):
         weeks = 18 if season >= 2021 else 17
         for week in range(1, weeks + 1):
-            try:
-                frames.append(fetch_historical_snapshot(season, week))
-            except ValueError as e:
-                log.info("skip %s w%d: %s", season, week, e)
+            if (cache_dir() / f"odds_hist_{season}_w{week:02d}.parquet").exists():
+                cached.append((season, week))
+            elif wednesday_snapshot_utc(season, week) < hist_start:
+                out_of_coverage.append((season, week))
+            else:
+                planned.append((season, week))
+    return {
+        "planned": planned,
+        "cached": cached,
+        "out_of_coverage": out_of_coverage,
+        "credits": len(planned) * HIST_CREDITS_PER_CALL,
+    }
+
+
+def backfill_historical(start_season: int = 2020, end_season: int | None = None) -> pd.DataFrame:
+    """One-time backfill of Wednesday snapshots for every week of every season.
+    Skips anything already cached, so re-running is free."""
+    plan = plan_backfill(start_season, end_season)
+    frames = [
+        pd.read_parquet(cache_dir() / f"odds_hist_{season}_w{week:02d}.parquet")
+        for season, week in plan["cached"]
+    ]
+    for season, week in plan["out_of_coverage"]:
+        log.info("skip %s w%d: predates Odds API historical coverage", season, week)
+    for season, week in plan["planned"]:
+        frames.append(fetch_historical_snapshot(season, week))
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
